@@ -93,9 +93,6 @@ from nise.generators.ocp import OCP_HCP_APITAX
 from nise.generators.ocp import OCP_ROS_VM_GPU_DEVICE
 from nise.generators.ocp import OCP_ROS_VM_PVC
 from nise.generators.ocp import OCP_ROS_VM_USAGE
-from nise.generators.ocp.ocp_generator import OCP_ROS_VM_COLUMNS
-from nise.generators.ocp.ocp_generator import OCP_ROS_VM_GPU_DEVICE_COLUMNS
-from nise.generators.ocp.ocp_generator import OCP_ROS_VM_PVC_COLUMNS
 from nise.generators.ocp import OCPGenerator
 from nise.generators.ocp.ocp_vm_ros_generator import OCPVirtualMachineGenerator
 from nise.manifest import apply_manifest_cr_status_override
@@ -1044,10 +1041,6 @@ def ocp_create_report(options):  # noqa: C901
     else:
         generators = [{"generator": OCPGenerator, "attributes": {}}]
     generators = _ensure_vm_ros_generator(generators, ros_ocp_info, static_report_data, start_date, end_date)
-    has_vm_generator = (
-        _static_report_has_vm_generator(static_report_data.get("generators") if static_report_data else None)
-        or ros_ocp_info
-    )
 
     months = _create_month_list(start_date, end_date)
     insights_upload = options.get("insights_upload")
@@ -1060,10 +1053,13 @@ def ocp_create_report(options):  # noqa: C901
             report_types = dict(OCP_REPORT_TYPE_TO_COLS)
         else:
             report_types = dict(COST_OCP_REPORT_TYPE_TO_COLS)
-        if has_vm_generator and OCP_ROS_VM_USAGE not in report_types:
-            report_types[OCP_ROS_VM_USAGE] = OCP_ROS_VM_COLUMNS
-            report_types[OCP_ROS_VM_GPU_DEVICE] = OCP_ROS_VM_GPU_DEVICE_COLUMNS
-            report_types[OCP_ROS_VM_PVC] = OCP_ROS_VM_PVC_COLUMNS
+        # #928: no ROS-family file is emitted without a ROS mode. The VM ROS
+        # generator declares its report types unconditionally (it ignores the
+        # flags), so a template carrying it in cost mode would otherwise leak
+        # populated/header-only ros-* files into the payload — a shape no real
+        # producer sends (the KMO omits the ros-* files entirely when ROS
+        # collection is off). In both ROS modes the full ROS set is already
+        # in report_types, so nothing is suppressed there.
 
         data = {rt: [] for rt in report_types}
         file_numbers = {rt: 0 for rt in report_types}
@@ -1090,8 +1086,13 @@ def ocp_create_report(options):  # noqa: C901
                 gen_start_date, gen_end_date, attributes, ros_ocp_info, constant_values_ros_ocp, ros_only
             )
             last_gen_start_date = gen_start_date
-            flush_report_types.update(gen.ocp_report_generation.keys())
+            flush_report_types.update(rt for rt in gen.ocp_report_generation.keys() if rt in report_types)
             for report_type in gen.ocp_report_generation.keys():
+                if report_type not in report_types:
+                    # #928: generators may declare ROS-family types; without a
+                    # ROS mode those files are not emitted (see the
+                    # report_types note above).
+                    continue
                 LOG.info(f"Generating data for {report_type} for {month}")
                 for hour in gen.generate_data(report_type):
                     data[report_type].append(hour)
@@ -1142,12 +1143,33 @@ def ocp_create_report(options):  # noqa: C901
             report_datetime = gen_start_date
             temp_files = {}
             temp_ros_files = {}
-            for num_file in range(len(monthly_files)):
-                temp_filename = f"{ocp_assembly_id}_openshift_report.{num_file}.csv"
-                temp_files[temp_filename] = create_temporary_copy(monthly_files[num_file], temp_filename, "payload")
-
-            # Continue numbering from where regular files left off
             total_file_count = len(monthly_files)
+            for num_file in range(len(monthly_files)):
+                original_file = monthly_files[num_file]
+                if "storage_usage" in os.path.basename(original_file):
+                    # #931: the real KMO writes the storage cost file under
+                    # its own cm- name (collector.go volFilePrefix) and koku's
+                    # ROS_EXTRA_PATTERNS forwards it from manifest.files to
+                    # the ROS processor; the generic numbered-report name
+                    # would erase both the cost type identity and the
+                    # forwarding match. The position-based suffix mirrors the
+                    # KMO's createCSVUploadName.
+                    basename = os.path.basename(original_file)
+                    parts = basename.split("-")
+                    yearmonth_part = None
+                    if len(parts) >= 2:
+                        try:
+                            month_num = datetime.strptime(parts[0], "%B").month
+                            yearmonth_part = f"{parts[1]}{month_num:02d}"
+                        except ValueError:
+                            yearmonth_part = None
+                    if yearmonth_part is None:
+                        yearmonth_part = f"{datetime.now().year}{datetime.now().month:02d}"
+                    temp_filename = f"cm-openshift-storage-usage-{yearmonth_part}.{num_file}.csv"
+                else:
+                    temp_filename = f"{ocp_assembly_id}_openshift_report.{num_file}.csv"
+                temp_files[temp_filename] = create_temporary_copy(original_file, temp_filename, "payload")
+            # Continue numbering from where regular files left off
             for num_file in range(len(monthly_ros_files)):
                 original_file = monthly_ros_files[num_file]
                 current_file_number = total_file_count + num_file

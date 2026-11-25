@@ -12,7 +12,8 @@
 #     --ros-ocp-info \
 #     -s 2026-04-01 -e 2026-05-05 -w
 #
-# VM-only (no pod/cost CSVs): omit --ros-ocp-info; only OCPVirtualMachineGenerator runs.
+# VM-only (no pod/cost CSVs): use --ros-only; only OCPVirtualMachineGenerator runs
+# (#928: a ROS mode is required — without one no ROS-family file is emitted).
 #
 # ROS prerequisites (not set in this YAML):
 #   - Instance-type catalog: cluster_instance_types.json upload (codes 41, n1/55).

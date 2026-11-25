@@ -7,9 +7,10 @@
 #     --ocp-cluster-id <YOUR-CLUSTER-UUID> --ros-ocp-info \
 #     -s 2026-05-01 -e 2026-05-03 -w
 #
-# VM-only (no pod/cost reports):
+# VM-only (no pod/cost reports) — a ROS mode is required to emit the ros-*
+# files (#928: without one, no ROS-family file is emitted, matching the KMO):
 #   nise report ocp --static-report-file examples/ocp_vm/vm_static_data.yml \
-#     --ocp-cluster-id <YOUR-CLUSTER-UUID> -s 2026-05-01 -e 2026-05-03 -w
+#     --ocp-cluster-id <YOUR-CLUSTER-UUID> --ros-only -s 2026-05-01 -e 2026-05-03 -w
 #
 # Per-VM parameters (see docs/ocp_vm_generator.md):
 #   guest_agent (bool)           - populate guest-agent CSV columns
