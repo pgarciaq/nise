@@ -147,3 +147,15 @@ See [`examples/ocp_vm_recommendations/vm_static_data.yml`](../examples/ocp_vm_re
 IQE and cost-onprem E2E use `iqe_cost_management/data/openshift/ocp_report_ros_vm.yml`,
 `cost-onprem-chart/tests/data/nise_templates/ocp_report_vm_enhancements.yml`, and
 `cost-onprem-chart/tests/data/nise_templates/ocp_report_vm_gpu.yml` with the same parameters.
+
+## Storage-row attribution (#859)
+
+A synthesized VM volume's `ocp_storage_usage` row carries **both** `pod` (a pod
+named after the VM, nise's fixture model for the mount) and `vm_name` (the VM's
+own name) — mirroring the real producer, where
+`koku-metrics-operator`'s `vmNameForStoragePod` resolves a virt-launcher-mounted
+claim to its VM and stamps the `vm_name` column. ROS surfaces that column as
+the PVC recommendation's VM attribution (PVC detail `vm_name`). Pod-backed
+claims' rows keep `vm_name` empty. Note for realism: the real pod shape is
+`virt-launcher-<vm>-<hash>`, not the bare VM name — cosmetic in ROS
+(`last_seen_pod` display only), recorded here rather than changed.

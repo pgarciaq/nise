@@ -1835,6 +1835,12 @@ class OCPGenerator(AbstractGenerator):
                 "labels": specified_vc.get("labels", None),
                 "capacity": claim_capacity,
                 "pod": pod,
+                # #859: the real producer stamps vm_name on VM-backed storage
+                # rows (koku-metrics-operator vmNameForStoragePod resolves a
+                # virt-launcher-mounted claim to its VM); synthesized VM
+                # claims pass it through so the PVC-detail VM attribution
+                # populates. Pod-backed claims leave it unset ("" downstream).
+                "vm_name": specified_vc.get("vm_name"),
                 "volume_claim_usage_gig": usage_gig,
             }
             total_claims += claim_capacity
@@ -2155,6 +2161,9 @@ class OCPGenerator(AbstractGenerator):
                         "volume_claims": [
                             {
                                 "pod_name": vm,
+                                # #859: the synthesized claim is the VM's disk —
+                                # carry the VM's name onto the storage row.
+                                "vm_name": vm,
                                 "volume_claim_name": vcm,
                                 "capacity_gig": vm_copy["vc_capacity"] / GIGABYTE,
                             }

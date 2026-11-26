@@ -3338,7 +3338,72 @@ class OCPGeneratorTestCase(TestCase):
         rows = list(generator.generate_data(report_type=OCP_STORAGE_USAGE))
         solo_rows = [row for row in rows if row["namespace"] == "ns-b" and row["persistentvolumeclaim"] == "solo"]
         self.assertEqual(len(solo_rows), 1, "an unshadowed VM claim must still be synthesized (#838 control)")
-        self.assertEqual(solo_rows[0]["persistentvolumeclaim_capacity_bytes"], 4 * GIGABYTE)
+        self.assertEqual(
+            solo_rows[0]["persistentvolumeclaim_capacity_bytes"],
+            4 * GIGABYTE,
+            "the unshadowed VM claim carries the VM's own capacity (#838 control)",
+        )
+
+    def test_synthesized_vm_claim_carries_vm_name(self):
+        """A synthesized VM volume's storage row carries the VM's name (#859).
+
+        The real producer stamps vm_name on VM-backed storage rows
+        (koku-metrics-operator vmNameForStoragePod: a virt-launcher-mounted
+        claim resolves to its VM). Nise synthesized these claims with only a
+        pod named after the VM and vm_name empty, so the PVC-detail VM
+        attribution never populated in nise-fed environments. The golden:
+        pod-backed claims' rows stay vm_name-empty (byte-identical).
+        """
+        namespaces = {
+            "ns-a": {
+                "pods": [
+                    {"pod_name": "web", "cpu_request": 1, "cpu_limit": 2, "mem_request_gig": 1, "mem_limit_gig": 2}
+                ],
+                "volumes": [
+                    {
+                        "volume_name": "pv-a",
+                        "volume_request_gig": 10,
+                        "volume_claims": [{"volume_claim_name": "data", "pod_name": "web", "capacity_gig": 1}],
+                    }
+                ],
+            },
+            "ns-b": {
+                "virtual_machines": [
+                    {
+                        "vm_name": "vm-b",
+                        "volume_claim_name": "data",
+                        "capacity_gig": 4,
+                        "cpu_request": 1,
+                        "cpu_limit": 2,
+                    }
+                ]
+            },
+        }
+        start = datetime(2026, 11, 1)
+        generator = OCPGenerator(
+            start,
+            start + timedelta(hours=1),
+            {"nodes": [{"node_name": "n1", "cpu_cores": 16, "memory_gig": 64, "namespaces": namespaces}]},
+            constant_values_ros_ocp=True,
+        )
+        rows = list(generator.generate_data(report_type=OCP_STORAGE_USAGE))
+
+        vm_rows = [row for row in rows if row["namespace"] == "ns-b" and row["persistentvolumeclaim"] == "data"]
+        self.assertEqual(len(vm_rows), 1, "the VM's claim must be synthesized (#838)")
+        self.assertEqual(
+            vm_rows[0]["vm_name"],
+            "vm-b",
+            "the synthesized VM claim's storage row must carry the VM's name (#859)",
+        )
+
+        # Golden: the pod-backed claim's row stays vm_name-empty (byte-identical).
+        pod_rows = [row for row in rows if row["namespace"] == "ns-a" and row["persistentvolumeclaim"] == "data"]
+        self.assertEqual(len(pod_rows), 1)
+        self.assertEqual(
+            pod_rows[0]["vm_name"],
+            "",
+            "pod-backed claims' rows must be byte-identical: vm_name stays empty (#859 golden)",
+        )
 
     @staticmethod
     def _static_vm(cpu, mem):
